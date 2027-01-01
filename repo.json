@@ -5,7 +5,7 @@
   {
    "id": "com.tina.wetypeprobe",
    "name": "WeType Probe",
-   "version": "1.5",
+   "version": "1.6",
    "author": "tina",
    "description": "Read-only probe: logs the app bundle id and preference keys related to voice input. Changes nothing.",
    "section": "Apps",
@@ -13,17 +13,12 @@
    "prefs": [
     {
      "key": "rerun",
-     "title": "Toggle AFTER changing a voice option (diff)",
+     "title": "Toggle to dump again",
      "kind": "switch",
      "default": true
-    },
-    {
-     "key": "n1",
-     "title": "Inject, toggle a voice option in WeType, then flip the switch above and check the log.",
-     "kind": "note"
     }
    ],
-   "script": "// WeType Probe v5 - read-only file-change watcher. Settings writes do not go\n// through NSUserDefaults on the main thread, so snapshot candidate folders,\n// let the user toggle a voice option, then diff on the pref toggle.\n\nconst fm = cls(\"NSFileManager\").defaultManager();\nconst lib = String(fm.URLsForDirectory_inDomains_(5, 1)[0].path());\nconst ROOTS = [lib + \"/Preferences\", lib + \"/data\", lib + \"/WBKVLite\",\n  lib + \"/Application Support/com.tencent.wetype\", lib + \"/KeyboardPrivate\"];\n\nlet snapshot = null;\n\nfunction scan() {\n  const map = {};\n  for (const root of ROOTS) {\n    const en = fm.enumeratorAtPath_(root);\n    if (!en) continue;\n    let name;\n    while ((name = en.nextObject())) {\n      const rel = root + \"/\" + String(name);\n      if (String(name).split(\"/\").length > 4) { en.skipDescendants(); continue; }\n      const attrs = fm.attributesOfItemAtPath_error_(rel, null);\n      if (!attrs) continue;\n      const size = attrs[\"NSFileSize\"];\n      const mtime = attrs[\"NSFileModificationDate\"];\n      if (size !== undefined && size !== null)\n        map[rel] = size + \"@\" + (mtime ? String(mtime) : \"?\");\n    }\n  }\n  return map;\n}\n\nfunction takeSnapshot() {\n  snapshot = scan();\n  log(\"WETYPE-DIFF snapshot taken: \" + Object.keys(snapshot).length + \" files. Now toggle a voice option, then toggle this tweak's switch in jinsb.\");\n}\n\nfunction diff() {\n  if (!snapshot) { takeSnapshot(); return; }\n  const now = scan();\n  let changed = 0;\n  for (const path in now) {\n    if (snapshot[path] !== now[path]) {\n      changed++;\n      log(\"WETYPE-DIFF changed \" + path.replace(lib, \"Library\") + \" : \" +\n        (snapshot[path] || \"new\") + \" -> \" + now[path]);\n    }\n  }\n  for (const path in snapshot)\n    if (!(path in now)) { changed++; log(\"WETYPE-DIFF deleted \" + path.replace(lib, \"Library\")); }\n  if (!changed) log(\"WETYPE-DIFF no file changed in watched folders\");\n  snapshot = now;\n}\n\ntakeSnapshot();\nonPrefs(diff);\n"
+   "script": "// WeType Probe v6 - read-only. v4 hooks found the shared app group\n// group.com.tencent.xin; dump its defaults suite and files.\n\nconst KEYWORDS = [\"voice\", \"asr\", \"speech\", \"mic\", \"jump\", \"nojump\", \"record\",\n  \"audio\", \"wkweb\", \"webview\", \"model\", \"device\", \"dictat\", \"transcri\", \"wetype\", \"wxkb\", \"cross\"];\n\nfunction shortValue(v) {\n  let s;\n  try { s = JSON.stringify(v); } catch (e) { s = String(v); }\n  if (s === undefined) s = String(v);\n  return s.length > 200 ? s.slice(0, 200) + \"...(\" + s.length + \" chars)\" : s;\n}\n\nfunction dumpDict(label, dict) {\n  if (!dict) { log(\"WETYPE-GROUP \" + label + \": nil/unreadable\"); return; }\n  const keys = Object.keys(dict).sort();\n  log(\"WETYPE-GROUP \" + label + \": \" + keys.length + \" keys\");\n  const hits = keys.filter(k => KEYWORDS.some(w => k.toLowerCase().includes(w)));\n  for (const k of hits) log(\"WETYPE-GROUP   hit \" + k + \" = \" + shortValue(dict[k]));\n  for (let i = 0; i < keys.length; i += 40)\n    log(\"WETYPE-GROUP \" + label + \" keys[\" + i + \"]: \" + keys.slice(i, i + 40).join(\", \"));\n}\n\nfunction dump() {\n  log(\"WETYPE-GROUP v6 start\");\n  const suite = cls(\"NSUserDefaults\").alloc().initWithSuiteName_(\"group.com.tencent.xin\");\n  if (suite) dumpDict(\"suite group.com.tencent.xin\", suite.dictionaryRepresentation());\n  else log(\"WETYPE-GROUP suite init returned nil\");\n\n  const fm = cls(\"NSFileManager\").defaultManager();\n  const url = fm.containerURLForSecurityApplicationGroupIdentifier_(\"group.com.tencent.xin\");\n  if (!url) { log(\"WETYPE-GROUP container url nil\"); return; }\n  const root = String(url.path());\n  log(\"WETYPE-GROUP container=\" + root);\n  const en = fm.enumeratorAtPath_(root);\n  const names = [];\n  let name;\n  while (en && (name = en.nextObject()) && names.length < 400) {\n    const s = String(name);\n    if (s.split(\"/\").length <= 3) names.push(s);\n    if (s.split(\"/\").length >= 3) en.skipDescendants();\n  }\n  log(\"WETYPE-GROUP files (\" + names.length + \"): \" + names.join(\", \"));\n  for (const rel of names) {\n    if (rel.endsWith(\".plist\"))\n      dumpDict(rel, cls(\"NSDictionary\").dictionaryWithContentsOfFile_(root + \"/\" + rel));\n  }\n  log(\"WETYPE-GROUP v6 done\");\n}\n\ndump();\nonPrefs(dump);\n"
   }
  ]
 }
