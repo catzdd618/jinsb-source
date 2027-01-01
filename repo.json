@@ -5,7 +5,7 @@
   {
    "id": "com.tina.wetypeprobe",
    "name": "WeType Probe",
-   "version": "2.1",
+   "version": "2.2",
    "author": "tina",
    "description": "Reads recordingStandbyMode; optionally writes a chosen value. Original value is logged before any write.",
    "section": "Apps",
@@ -31,7 +31,7 @@
      "default": false
     }
    ],
-   "script": "// WeType Probe v11 - reads recordingStandbyMode; optionally writes a chosen\n// value into WBVoiceinputPreferences.plist (original value logged first).\n\nconst fm = cls(\"NSFileManager\").defaultManager();\nconst root = String(fm.containerURLForSecurityApplicationGroupIdentifier_(\"group.com.tencent.wetype\").path());\nconst path = root + \"/VoiceFolder/WBVoiceinputPreferences.plist\";\n\nfunction readMode(label) {\n  const dict = cls(\"NSDictionary\").dictionaryWithContentsOfFile_(path);\n  log(\"WETYPE-MODE \" + label + \" recordingStandbyMode=\" + (dict ? dict[\"recordingStandbyMode\"] : \"unreadable\"));\n  return dict;\n}\n\nreadMode(\"current\");\n\nonPrefs(() => {\n  const dict = readMode(\"before-write-check\");\n  const choice = pref(\"writeValue\");\n  if (!pref(\"apply\") || !choice || choice === \"read only\" || !dict) {\n    log(\"WETYPE-MODE no write (choice=\" + choice + \", apply=\" + pref(\"apply\") + \")\");\n    return;\n  }\n  const value = parseInt(choice, 10);\n  const mutable = cls(\"NSMutableDictionary\").dictionaryWithDictionary_(dict);\n  mutable.setObject_forKey_(value, \"recordingStandbyMode\");\n  let modified = mutable[\"__WBPreferencesUserModifiedKeys\"] || [];\n  if (!modified.includes(\"recordingStandbyMode\")) {\n    modified = modified.concat([\"recordingStandbyMode\"]);\n    mutable.setObject_forKey_(modified, \"__WBPreferencesUserModifiedKeys\");\n  }\n  const ok = mutable.writeToFile_atomically_(path, true);\n  log(\"WETYPE-MODE wrote recordingStandbyMode=\" + value + \" ok=\" + ok);\n  readMode(\"after\");\n});\nlog(\"WETYPE-MODE v11 armed\");\n"
+   "script": "// WeType Probe v11 - reads recordingStandbyMode; optionally writes a chosen\n// value into WBVoiceinputPreferences.plist (original value logged first).\n\nconst fm = cls(\"NSFileManager\").defaultManager();\nconst root = String(fm.containerURLForSecurityApplicationGroupIdentifier_(\"group.com.tencent.wetype\").path());\nconst path = root + \"/VoiceFolder/WBVoiceinputPreferences.plist\";\n\nfunction readMode(label) {\n  const dict = cls(\"NSDictionary\").dictionaryWithContentsOfFile_(path);\n  log(\"WETYPE-MODE \" + label + \" recordingStandbyMode=\" + (dict ? dict[\"recordingStandbyMode\"] : \"unreadable\"));\n  return dict;\n}\n\nreadMode(\"current\");\n\nonPrefs(() => {\n  const dict = readMode(\"before-write-check\");\n  const choice = pref(\"writeValue\");\n  if (!pref(\"apply\") || !choice || choice === \"read only\" || !dict) {\n    log(\"WETYPE-MODE no write (choice=\" + choice + \", apply=\" + pref(\"apply\") + \")\");\n    return;\n  }\n  const value = parseInt(choice, 10);\n  const mutable = Object.assign({}, dict);\n  mutable[\"recordingStandbyMode\"] = value;\n  let modified = mutable[\"__WBPreferencesUserModifiedKeys\"] || [];\n  if (!modified.includes(\"recordingStandbyMode\"))\n    mutable[\"__WBPreferencesUserModifiedKeys\"] = modified.concat([\"recordingStandbyMode\"]);\n  const out = cls(\"NSDictionary\").dictionaryWithDictionary_(mutable);\n  const ok = out.writeToFile_atomically_(path, true);\n  log(\"WETYPE-MODE wrote recordingStandbyMode=\" + value + \" ok=\" + ok);\n  readMode(\"after\");\n});\nlog(\"WETYPE-MODE v11 armed\");\n"
   }
  ]
 }
