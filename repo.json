@@ -1,0 +1,29 @@
+{
+ "name": "tina-probe",
+ "description": "Personal probe tweaks for tina.",
+ "packages": [
+  {
+   "id": "com.tina.wetypeprobe",
+   "name": "WeType Probe",
+   "version": "1.5",
+   "author": "tina",
+   "description": "Read-only probe: logs the app bundle id and preference keys related to voice input. Changes nothing.",
+   "section": "Apps",
+   "app": "com.tencent.wetype",
+   "prefs": [
+    {
+     "key": "rerun",
+     "title": "Toggle AFTER changing a voice option (diff)",
+     "kind": "switch",
+     "default": true
+    },
+    {
+     "key": "n1",
+     "title": "Inject, toggle a voice option in WeType, then flip the switch above and check the log.",
+     "kind": "note"
+    }
+   ],
+   "script": "// WeType Probe v5 - read-only file-change watcher. Settings writes do not go\n// through NSUserDefaults on the main thread, so snapshot candidate folders,\n// let the user toggle a voice option, then diff on the pref toggle.\n\nconst fm = cls(\"NSFileManager\").defaultManager();\nconst lib = String(fm.URLsForDirectory_inDomains_(5, 1)[0].path());\nconst ROOTS = [lib + \"/Preferences\", lib + \"/data\", lib + \"/WBKVLite\",\n  lib + \"/Application Support/com.tencent.wetype\", lib + \"/KeyboardPrivate\"];\n\nlet snapshot = null;\n\nfunction scan() {\n  const map = {};\n  for (const root of ROOTS) {\n    const en = fm.enumeratorAtPath_(root);\n    if (!en) continue;\n    let name;\n    while ((name = en.nextObject())) {\n      const rel = root + \"/\" + String(name);\n      if (String(name).split(\"/\").length > 4) { en.skipDescendants(); continue; }\n      const attrs = fm.attributesOfItemAtPath_error_(rel, null);\n      if (!attrs) continue;\n      const size = attrs[\"NSFileSize\"];\n      const mtime = attrs[\"NSFileModificationDate\"];\n      if (size !== undefined && size !== null)\n        map[rel] = size + \"@\" + (mtime ? String(mtime) : \"?\");\n    }\n  }\n  return map;\n}\n\nfunction takeSnapshot() {\n  snapshot = scan();\n  log(\"WETYPE-DIFF snapshot taken: \" + Object.keys(snapshot).length + \" files. Now toggle a voice option, then toggle this tweak's switch in jinsb.\");\n}\n\nfunction diff() {\n  if (!snapshot) { takeSnapshot(); return; }\n  const now = scan();\n  let changed = 0;\n  for (const path in now) {\n    if (snapshot[path] !== now[path]) {\n      changed++;\n      log(\"WETYPE-DIFF changed \" + path.replace(lib, \"Library\") + \" : \" +\n        (snapshot[path] || \"new\") + \" -> \" + now[path]);\n    }\n  }\n  for (const path in snapshot)\n    if (!(path in now)) { changed++; log(\"WETYPE-DIFF deleted \" + path.replace(lib, \"Library\")); }\n  if (!changed) log(\"WETYPE-DIFF no file changed in watched folders\");\n  snapshot = now;\n}\n\ntakeSnapshot();\nonPrefs(diff);\n"
+  }
+ ]
+}
