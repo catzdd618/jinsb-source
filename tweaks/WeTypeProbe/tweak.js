@@ -1,52 +1,62 @@
-// WeType Probe v6 - read-only. v4 hooks found the shared app group
-// group.com.tencent.xin; dump its defaults suite and files.
+// WeType Probe v7 - read-only. group.com.tencent.xin is WeChat's shared
+// group, not keyboard settings. Watch every suite/group the app opens and
+// diff candidate folders (own data + group prefs/mmkv) across a toggle.
 
-const KEYWORDS = ["voice", "asr", "speech", "mic", "jump", "nojump", "record",
-  "audio", "wkweb", "webview", "model", "device", "dictat", "transcri", "wetype", "wxkb", "cross"];
+const seen = new Set();
+function once(tag, msg) { if (!seen.has(tag)) { seen.add(tag); log("WETYPE-WATCH " + msg); } }
 
-function shortValue(v) {
-  let s;
-  try { s = JSON.stringify(v); } catch (e) { s = String(v); }
-  if (s === undefined) s = String(v);
-  return s.length > 200 ? s.slice(0, 200) + "...(" + s.length + " chars)" : s;
-}
+hook("NSUserDefaults", "initWithSuiteName:", (self, orig, name) => {
+  once("suite:" + name, "suite " + String(name));
+  return orig(name);
+});
+hook("NSFileManager", "containerURLForSecurityApplicationGroupIdentifier:", (self, orig, gid) => {
+  const url = orig(gid);
+  once("group:" + gid, "group " + String(gid) + " -> " + (url ? String(url.path()) : "nil"));
+  return url;
+});
 
-function dumpDict(label, dict) {
-  if (!dict) { log("WETYPE-GROUP " + label + ": nil/unreadable"); return; }
-  const keys = Object.keys(dict).sort();
-  log("WETYPE-GROUP " + label + ": " + keys.length + " keys");
-  const hits = keys.filter(k => KEYWORDS.some(w => k.toLowerCase().includes(w)));
-  for (const k of hits) log("WETYPE-GROUP   hit " + k + " = " + shortValue(dict[k]));
-  for (let i = 0; i < keys.length; i += 40)
-    log("WETYPE-GROUP " + label + " keys[" + i + "]: " + keys.slice(i, i + 40).join(", "));
-}
+const fm = cls("NSFileManager").defaultManager();
+const lib = String(fm.URLsForDirectory_inDomains_(5, 1)[0].path());
+const groupUrl = fm.containerURLForSecurityApplicationGroupIdentifier_("group.com.tencent.xin");
+const group = groupUrl ? String(groupUrl.path()) : null;
+const ROOTS = [lib + "/Preferences", lib + "/data", lib + "/WBKVLite",
+  lib + "/Application Support/com.tencent.wetype"];
+if (group) ROOTS.push(group + "/Library/Preferences", group + "/mmkv");
 
-function dump() {
-  log("WETYPE-GROUP v6 start");
-  const suite = cls("NSUserDefaults").alloc().initWithSuiteName_("group.com.tencent.xin");
-  if (suite) dumpDict("suite group.com.tencent.xin", suite.dictionaryRepresentation());
-  else log("WETYPE-GROUP suite init returned nil");
-
-  const fm = cls("NSFileManager").defaultManager();
-  const url = fm.containerURLForSecurityApplicationGroupIdentifier_("group.com.tencent.xin");
-  if (!url) { log("WETYPE-GROUP container url nil"); return; }
-  const root = String(url.path());
-  log("WETYPE-GROUP container=" + root);
-  const en = fm.enumeratorAtPath_(root);
-  const names = [];
-  let name;
-  while (en && (name = en.nextObject()) && names.length < 400) {
-    const s = String(name);
-    if (s.split("/").length <= 3) names.push(s);
-    if (s.split("/").length >= 3) en.skipDescendants();
+let snapshot = null;
+function scan() {
+  const map = {};
+  for (const root of ROOTS) {
+    const en = fm.enumeratorAtPath_(root);
+    if (!en) continue;
+    let name;
+    while ((name = en.nextObject())) {
+      const s = String(name);
+      if (s.split("/").length > 4) { en.skipDescendants(); continue; }
+      const path = root + "/" + s;
+      const attrs = fm.attributesOfItemAtPath_error_(path, null);
+      if (!attrs || attrs["NSFileSize"] === undefined || attrs["NSFileSize"] === null) continue;
+      map[path] = attrs["NSFileSize"] + "@" + String(attrs["NSFileModificationDate"]);
+    }
   }
-  log("WETYPE-GROUP files (" + names.length + "): " + names.join(", "));
-  for (const rel of names) {
-    if (rel.endsWith(".plist"))
-      dumpDict(rel, cls("NSDictionary").dictionaryWithContentsOfFile_(root + "/" + rel));
-  }
-  log("WETYPE-GROUP v6 done");
+  return map;
 }
-
-dump();
-onPrefs(dump);
+function take() {
+  snapshot = scan();
+  log("WETYPE-WATCH snapshot " + Object.keys(snapshot).length + " files. Toggle a voice option, then flip this tweak's switch.");
+}
+function diff() {
+  if (!snapshot) { take(); return; }
+  const now = scan();
+  let n = 0;
+  for (const p in now) if (snapshot[p] !== now[p]) {
+    n++; log("WETYPE-WATCH changed " + p.replace(lib, "Library").replace(group, "GroupXin") +
+      " : " + (snapshot[p] || "new") + " -> " + now[p]);
+  }
+  for (const p in snapshot) if (!(p in now)) { n++; log("WETYPE-WATCH deleted " + p); }
+  if (!n) log("WETYPE-WATCH no file changed");
+  snapshot = now;
+}
+take();
+onPrefs(diff);
+log("WETYPE-WATCH v7 armed");
